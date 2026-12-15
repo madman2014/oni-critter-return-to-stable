@@ -1,8 +1,8 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
 namespace HarmonyLib {
- public class Harmony {public void Patch(MethodInfo target,HarmonyMethod prefix=null){}}
+ public class Harmony {public void Patch(MethodInfo target,HarmonyMethod prefix=null,HarmonyMethod postfix=null,HarmonyMethod finalizer=null){}}
  public class HarmonyMethod {public int priority;public HarmonyMethod(Type t,string n){}}
  public static class Priority {public const int Last=0;}
  public static class AccessTools {public static MethodInfo Method(Type t,string n,Type[] p){return null;}}
@@ -29,7 +29,7 @@ public struct Tag {
  public override int GetHashCode(){return value==null?0:value.GetHashCode();}
 }
 public static class GameTags {
- public static Tag StationaryIdling="stationary",Dead="dead",Trapped="trapped";
+ public static Tag StationaryIdling="stationary",Dead="dead",Trapped="trapped",Idle="idle";
  public static class Creatures {
   public static Tag Wild="wild",Bagged="bagged",Confined="confined",Flyer="flyer",Swimmer="swimmer",
    Behaviour_InteractWithCritterCondo="condo",Behaviour_TryToDrinkMilkFromFeeder="drink";
@@ -47,8 +47,8 @@ public static class SMExt {
 public class CreatureBrain {}
 public class DrowningMonitor {public bool Drowning,canDrownToDeath,livesUnderWater;public HashSet<int> Unsafe=new HashSet<int>();public bool IsCellSafe(int c){return !Unsafe.Contains(c);}}
 public class Navigator {
- public UnityEngine.GameObject gameObject;public Dictionary<int,int> Costs=new Dictionary<int,int>();public int Destination=-1,Calls,Checks;public bool Moving,Fail;
- public bool IsMoving(){return Moving;}public int GetNavigationCost(int c){Checks++;int v;return Costs.TryGetValue(c,out v)?v:-1;}
+ public UnityEngine.GameObject gameObject;public Dictionary<int,int> Costs=new Dictionary<int,int>();public int Destination=-1,Calls,Checks,Stops,Events;public bool Moving,Fail;
+ public bool IsMoving(){return Moving;}public bool Stop(bool arrived,bool anim){Stops++;Moving=false;return true;}public void Trigger(int id,object arg){Events++;}public int GetNavigationCost(int c){Checks++;int v;return Costs.TryGetValue(c,out v)?v:-1;}
  public bool CanReach(int c){int v;return Costs.TryGetValue(c,out v)&&v>=0;}
  public bool GoTo(int c,object offsets){Calls++;if(Fail)return false;Destination=c;Moving=true;return true;}
 }
@@ -56,12 +56,12 @@ public static class Grid {
  public const int InvalidCell=-1;public static byte[] WorldIdx=new byte[1000];public static HashSet<int> Solid=new HashSet<int>();
  public static int PosToCell(UnityEngine.GameObject g){return g.Cell;}public static bool IsValidCell(int c){return c>=0&&c<WorldIdx.Length;}
  public static bool IsSolidCell(int c){return Solid.Contains(c);}public static int GetCellDistance(int a,int b){return Math.Abs(a-b);}
- public static int CellAbove(int c){return c+1;}
+ public static bool[] HasDoor=new bool[1000];public static int CellAbove(int c){return OffsetCell(c,0,1);}public static int CellBelow(int c){return OffsetCell(c,0,-1);}public static int CellLeft(int c){return OffsetCell(c,-1,0);}public static int CellRight(int c){return OffsetCell(c,1,0);}public static int OffsetCell(int c,int dx,int dy){int x=c%100+dx,y=c/100+dy;return x<0||x>=100||y<0||y>=10?-1:y*100+x;}
 }
 public class RoomType {}
 public class RoomTypes {public RoomType CreaturePen=new RoomType();}
 public class Db {public RoomTypes RoomTypes=new RoomTypes();static Db db=new Db();public static Db Get(){return db;}}
-public class CavityInfo {public Room room;public bool dirty;public List<KPrefabID> fishes=new List<KPrefabID>();}
+public class CavityInfo {public Room room;public bool dirty;public List<int> cells=new List<int>();public List<KPrefabID> fishes=new List<KPrefabID>();}
 public class Room {public CavityInfo cavity;public RoomType roomType;public List<KPrefabID> buildings=new List<KPrefabID>(),creatures=new List<KPrefabID>();}
 public class RoomProber {
  public List<Room> rooms=new List<Room>();public Dictionary<int,CavityInfo> Cells=new Dictionary<int,CavityInfo>();
@@ -87,7 +87,7 @@ public class CritterCondoInteractMontior {
  public class Instance:MonitorBase {public CritterCondoInteractMontior sm=new CritterCondoInteractMontior();public Def def=new Def();public Instance(){State=sm.lookingForCondo;}}
 }
 public class CritterCondo {
- public class Def {public Tag condoTag="Condo";public string effectId="CondoEffect";}
+ public class Def {public Tag condoTag="Condo";public string effectId="CondoEffect";public Func<Instance,bool> IsCritterCondoOperationalCb=(c)=>true;}
  public class Instance:MonitorBase {public Def def=new Def();public bool Available=true;public int Cell;public bool CanBeReserved(){return Available;}public int GetInteractStartCell(){return Cell;}}
 }
 public class DrinkMilkMonitor {
@@ -95,6 +95,9 @@ public class DrinkMilkMonitor {
  public class Instance:MonitorBase {public DrinkMilkMonitor sm=new DrinkMilkMonitor();public Def def=new Def();public bool isAquaticCreature;public Instance(){State=sm.lookingToDrinkMilk;}public int GetDrinkCellOf(MilkFeeder.Instance m,bool back){return m.Cell+(back?1:0);}}
 }
 public class Storage {public Dictionary<Tag,float> Amounts=new Dictionary<Tag,float>();public float GetAmountAvailable(Tag t){float x;return Amounts.TryGetValue(t,out x)?x:0;}}
-public class MilkFeeder {public class Instance:MonitorBase {public Storage milkStorage=new Storage();public bool Ready=true;public int Cell;public bool IsReadyToStartFeeding(){return Ready;}}}
+public class MilkFeeder {public class Instance:MonitorBase {public Storage milkStorage=new Storage();public bool Ready=true;public bool IsOperational=true;public int Cell;public bool IsReadyToStartFeeding(){return Ready;}}}
 public class LiquidEffect {public Tag first;public string second;}
 public static class MilkFeederConfig {public static LiquidEffect[] EffectsPerDrinkableLiquid={new LiquidEffect{first="Milk",second="HadMilk"},new LiquidEffect{first="Ink",second="HadInk"}};}
+
+public class NavGrid {public struct Transition {public int x,y;}}
+public enum GameHashes {NavigationFailed}

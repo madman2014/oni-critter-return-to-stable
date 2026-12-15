@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Reflection;
@@ -15,8 +15,8 @@ namespace CritterReturn
             base.OnLoad(harmony);
             MethodInfo target=AccessTools.Method(typeof(IdleStates),"MoveToNewCell",new Type[]{typeof(IdleStates.Instance)});
             if(target==null){Debug.LogWarning("[CritterReturn] Idle movement hook unavailable; disabled");return;}
-            harmony.Patch(target,prefix:new HarmonyMethod(typeof(ReturnPolicy),"ChooseDestination"){priority=Priority.Last});
-            Debug.Log("[CritterReturn] v0.1.2 stable service return hook installed");
+            FullBuffPolicy.Install(harmony,target);
+            Debug.Log("[CritterReturn] v0.1.3 stable service return and full-buff exit hook installed");
         }
     }
 
@@ -63,7 +63,7 @@ namespace CritterReturn
         }
         private sealed class Attempt {internal float Next; }
         private static readonly ConditionalWeakTable<Navigator,Attempt> attempts=new ConditionalWeakTable<Navigator,Attempt>();
-        private static bool disabled;
+        private static bool disabled; internal static int LastPathChecks;
         private struct Candidate
         {
             internal int Cell,Distance,Occupants;
@@ -198,7 +198,7 @@ namespace CritterReturn
             for(int i=0;i<candidates.Count && i<MaxPathChecks;i++)
             {
                 Candidate c=candidates[i];
-                int cost=smi.navigator.GetNavigationCost(c.Cell);
+                LastPathChecks++; int cost=smi.navigator.GetNavigationCost(c.Cell);
                 if(cost<0 || !smi.navigator.CanReach(c.Cell))continue;
                 if(best==Grid.InvalidCell || ComparePath(cost,c.Occupants,c.Cell,bestCost,bestOccupants,best)<0)
                 {best=c.Cell;bestCost=cost;bestOccupants=c.Occupants;selectedRoom=c.Room;}
@@ -207,7 +207,7 @@ namespace CritterReturn
         }
         public static bool ChooseDestination(IdleStates.Instance __0)
         {
-            if(disabled || __0==null || __0.navigator==null)return true;
+            LastPathChecks=0; if(disabled || __0==null || __0.navigator==null)return true;
             try
             {
                 Attempt a=attempts.GetValue(__0.navigator,delegate(Navigator key){return new Attempt();});
